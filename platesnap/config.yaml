@@ -1,0 +1,49 @@
+name: PlateSnap
+version: "1.0.0"
+slug: platesnap
+description: >-
+  Event-driven license-plate recognition + whitelist classifier for Frigate. Consumes
+  a trigger event (zone/camera policy lives in Home Assistant), grabs the highest-res
+  still and OCRs it (or uses a plate already in the event), checks it against a
+  whitelist, and emits one of three MQTT events: allowed / unknown / unrecognized. No
+  LPR runs on the live video stream.
+arch:
+  - aarch64
+  - amd64
+init: false
+startup: application
+boot: auto
+host_network: false
+# MQTT broker connection is auto-discovered from the Supervisor (no credentials stored
+# in this add-on). The mqtt_* options below stay blank unless you need to override.
+services:
+  - mqtt:need
+options:
+  camera_rtsp: ""            # highest-res RTSP for the grab, e.g. rtsp://user:pass@IP:554/stream
+                             # (may instead be supplied per-trigger; needed only when OCR runs)
+  detect_roi: ""             # "x0,y0,x1,y1" fractions where the plate is expected; blank = full frame
+  whitelist: ""              # comma-separated allowed plates; a trigger may override this
+  trigger_label: ""          # optional: only act when the trigger's Frigate label matches
+  trigger_topic: "platesnap/trigger"   # topic the add-on consumes triggers from
+  result_base: "platesnap"             # publishes <base>/allowed | /unknown | /unrecognized
+  attempts: 5
+  min_ocr_conf: 0.55
+  cooldown_s: 20
+  mqtt_host: ""
+  mqtt_port: 1883
+  mqtt_user: ""
+  mqtt_password: ""
+schema:
+  camera_rtsp: str?
+  detect_roi: str?
+  whitelist: str?
+  trigger_label: str?
+  trigger_topic: str
+  result_base: str
+  attempts: int(1,10)
+  min_ocr_conf: float(0,1)
+  cooldown_s: int(0,600)
+  mqtt_host: str?
+  mqtt_port: port
+  mqtt_user: str?
+  mqtt_password: password?

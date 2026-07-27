@@ -1,0 +1,6 @@
+# Home Assistant add-on repository manifest. Add this repo under
+# Settings > Add-ons > Add-on Store > (three dots) > Repositories.
+# Each top-level folder with a config.yaml is an add-on (here: platesnap/).
+name: PlateSnap
+url: "https://github.com/LaurisK/PlateSnap"
+maintainer: LaurisK

@@ -1,0 +1,93 @@
+# Example Home Assistant config for the PlateSnap add-on.
+#
+# Split of responsibilities:
+#   - Home Assistant owns POLICY: which events matter (zone/camera), and what to do with
+#     the three result events. It also owns the easily-edited whitelist and forwards it.
+#   - The add-on owns RECOGNITION + CLASSIFICATION: it grabs a still (or uses a plate
+#     already in the event), checks the whitelist, and emits allowed/unknown/unrecognized.
+#
+# Replace `notify.YOUR_MOBILE_APP` with your device's notify service.
+# The helper can be made in the UI instead (Settings → Devices & Services → Helpers → Text).
+
+# --- Whitelist: the single, easily-edited source of truth (comma-separated plates) ---
+input_text:
+  car_whitelist:
+    name: Car Whitelist
+    max: 255
+    initial: "ABC123"           # e.g. "ABC123, XYZ789"
+
+# --- Notification indirection (swap notifier here once, e.g. add Telegram) ---
+script:
+  surv_notify:
+    alias: Surveillance notify
+    mode: parallel
+    max: 25
+    fields:
+      title: { description: Title }
+      message: { description: Body }
+      tag: { description: Notification tag (same tag replaces on the phone) }
+    sequence:
+      - action: notify.YOUR_MOBILE_APP
+        data:
+          title: "{{ title }}"
+          message: "{{ message }}"
+          data:
+            tag: "{{ tag | default('anpr', true) }}"
+            group: "anpr"
+
+automation:
+  # 1) TRIGGER — HA decides WHEN to read a plate (this is where zone policy lives).
+  #    Fires the add-on and forwards the current whitelist + any plate Frigate already
+  #    read. Change the condition to match your camera/zone/label.
+  - alias: ANPR - trigger on car in driveway
+    mode: queued
+    max: 20
+    trigger:
+      - platform: mqtt
+        topic: frigate/events
+    condition:
+      - "{{ trigger.payload_json.type in ['new','update'] }}"
+      - "{{ trigger.payload_json.after.label == 'car' }}"
+      - "{{ 'driveway' in (trigger.payload_json.after.entered_zones | default([])) }}"
+    action:
+      - action: mqtt.publish
+        data:
+          topic: platesnap/trigger
+          payload: >-
+            {{ {
+              'id': trigger.payload_json.after.id,
+              'whitelist': states('input_text.car_whitelist'),
+              'plate': trigger.payload_json.after.recognized_license_plate
+            } | to_json }}
+
+  # 2a) HANDLER — unknown vehicle (plate read, not on whitelist) -> notify
+  - alias: ANPR - unknown vehicle
+    trigger:
+      - platform: mqtt
+        topic: platesnap/unknown
+    action:
+      - action: script.surv_notify
+        data:
+          title: "Unknown vehicle in driveway"
+          message: "Plate {{ trigger.payload_json.plate }} - not on whitelist"
+          tag: "anpr-{{ trigger.payload_json.id }}"
+
+  # 2b) HANDLER — unrecognized vehicle (plate could not be read) -> notify
+  - alias: ANPR - unrecognized vehicle
+    trigger:
+      - platform: mqtt
+        topic: platesnap/unrecognized
+    action:
+      - action: script.surv_notify
+        data:
+          title: "Unrecognized vehicle in driveway"
+          message: "Vehicle detected but the plate could not be read"
+          tag: "anpr-{{ trigger.payload_json.id }}"
+
+  # 2c) HANDLER — allowed vehicle: usually nothing (add a log/light/gate action if wanted)
+  # - alias: ANPR - allowed vehicle
+  #   trigger:
+  #     - platform: mqtt
+  #       topic: platesnap/allowed
+  #   action:
+  #     - ...
